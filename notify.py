@@ -97,6 +97,9 @@ def main():
         for city, district in TARGET_AREAS:
             try:
                 raw = fetch_area_data(page, city, district)
+                print(f"🔍 {city}{district} 攔截到 {len(raw)} 筆資料")
+                if raw:
+                    print("📄 資料預覽：", str(raw[0])[:600])
                 all_rows.extend(extract_single_items(raw, city, district))
             except Exception as e:
                 print(f"⚠️ 查詢 {city}{district} 失敗：{e}")
