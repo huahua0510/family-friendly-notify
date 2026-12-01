@@ -1,0 +1,32 @@
+name: 友善時光自動通知
+
+on:
+  schedule:
+    # ⚠️ GitHub Actions 使用 UTC 時間（台灣時間減 8 小時）
+    # 下面設定為每天台灣時間 10:05 與 17:05 自動執行
+    - cron: '5 2,9 * * *'
+  workflow_dispatch:  # 讓你隨時可以在網頁上手動按按鈕測試
+
+jobs:
+  run-notifier:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. 取得程式碼
+        uses: actions/checkout@v4
+
+      - name: 2. 安裝 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 3. 安裝套件與瀏覽器
+        run: |
+          pip install -r requirements.txt
+          playwright install chromium
+          playwright install-deps chromium
+
+      - name: 4. 執行檢查與 Discord 通知
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: python notify.py
