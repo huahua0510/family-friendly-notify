@@ -1,19 +1,57 @@
 import os
 import json
+import pandas as pd
+import requests
 from playwright.sync_api import sync_playwright
 
-TARGET_AREAS = [
+# ==========================================
+# 👇 排程自動執行時的「預設清單」
+# ==========================================
+DEFAULT_AREAS = [
     ("臺北市", "大安區"),
+    ("臺北市", "中正區"),
 ]
 
+DEFAULT_ITEMS = [
+    "二配鮪魚飯糰",
+    "烤鮭魚飯糰",
+]
+
+DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK", "")
+
+
+def get_search_config():
+    """優先讀取手動輸入框的值，若為排程自動執行則使用預設清單"""
+    in_city = os.environ.get("INPUT_CITY", "").strip()
+    in_district = os.environ.get("INPUT_DISTRICT", "").strip()
+    in_items = os.environ.get("INPUT_ITEMS", None)
+
+    # 決定要查的區域
+    if in_city and in_district:
+        districts = [d.strip() for d in in_district.replace("，", ",").split(",") if d.strip()]
+        areas = [(in_city, d) for d in districts]
+    else:
+        areas = DEFAULT_AREAS
+
+    # 決定要查的品項（手動輸入時若刻意清空，代表要看該區全部單品）
+    if in_items is not None:
+        items = [i.strip() for i in in_items.replace("，", ",").split(",") if i.strip()]
+    else:
+        items = DEFAULT_ITEMS
+
+    return areas, items
+
+
 def fetch_area_data(page, city, district):
+    city = city.replace("台", "臺").strip()
+    district = district.strip()
     captured = []
 
     def handle_response(response):
-        if response.request.resource_type in ["fetch", "xhr"]:
+        if "MapProductInfo" in response.url:
             try:
                 data = json.loads(response.text())
-                captured.append({"url": response.url, "data": data})
+                captured.append(data)
             except Exception:
                 pass
 
@@ -25,19 +63,98 @@ def fetch_area_data(page, city, district):
     page.get_by_text(district, exact=True).click()
     page.wait_for_timeout(3500)
     page.remove_listener("response", handle_response)
+
     return captured
 
+
+def extract_single_items(captured_jsons, city, district):
+    rows = []
+    for payload in captured_jsons:
+        stores = payload.get("data", []) if isinstance(payload, dict) else payload
+        if not isinstance(stores, list):
+            continue
+
+        for store in stores:
+            if not isinstance(store, dict):
+                continue
+            store_name = store.get("name") or store.get("storeName") or store.get("StoreName")
+            address = store.get("address") or store.get("Address") or "無地址資訊"
+            if not store_name:
+                continue
+
+            for info in (store.get("info") or []):
+                for sub in (info.get("categories") or []):
+                    for prod in (sub.get("products") or []):
+                        name = prod.get("name") or prod.get("productName")
+                        qty = prod.get("qty") or prod.get("quantity") or 0
+                        if name and int(qty) > 0:
+                            rows.append({
+                                "區域": f"{city}{district}",
+                                "門市名稱": store_name,
+                                "單品名稱": name,
+                                "剩餘數量": int(qty),
+                                "地址": address,
+                            })
+                for prod in (info.get("products") or []):
+                    name = prod.get("name") or prod.get("productName")
+                    qty = prod.get("qty") or prod.get("quantity") or 0
+                    if name and int(qty) > 0:
+                        rows.append({
+                            "區域": f"{city}{district}",
+                            "門市名稱": store_name,
+                            "單品名稱": name,
+                            "剩餘數量": int(qty),
+                            "地址": address,
+                        })
+    return rows
+
+
 def main():
+    target_areas, favorite_items = get_search_config()
+    print(f"🎯 本次查詢區域：{target_areas}")
+    print(f"🍙 本次查詢品項：{favorite_items if favorite_items else '全部單品'}")
+
+    all_rows = []
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, args=["--no-sandbox"])
         page = browser.new_page()
-        raw = fetch_area_data(page, "臺北市", "大安區")
-        print(f"🔍 共攔截到 {len(raw)} 筆資料")
-        for i, item in enumerate(raw):
-            print(f"\n--- 第 {i+1} 筆 ---")
-            print("URL:", item["url"])
-            print("內容預覽:", str(item["data"])[:600])
+        for city, district in target_areas:
+            try:
+                raw = fetch_area_data(page, city, district)
+                all_rows.extend(extract_single_items(raw, city, district))
+            except Exception as e:
+                print(f"⚠️ 查詢 {city}{district} 失敗：{e}")
         browser.close()
+
+    if not all_rows:
+        print("目前沒有即期單品資料（可能為非友善食光時段），結束執行。")
+        return
+
+    df = pd.DataFrame(all_rows).drop_duplicates()
+
+    if favorite_items:
+        pattern = "|".join(favorite_items)
+        matched = df[df["單品名稱"].str.contains(pattern, case=False, na=False)].copy()
+    else:
+        matched = df.copy()
+
+    if matched.empty:
+        print("😢 本次檢查沒有發現符合條件的商品。")
+        return
+
+    matched = matched.sort_values(by="剩餘數量", ascending=False)
+    msg = "🍱 **友善食光單品通知！**\n"
+    for _, row in matched.head(15).iterrows():
+        msg += f"- 【{row['門市名稱']}】{row['單品名稱']}：剩餘 **{row['剩餘數量']}** 個（{row['地址']}）\n"
+
+    print(msg)
+
+    if DISCORD_WEBHOOK:
+        res = requests.post(DISCORD_WEBHOOK, json={"content": msg})
+        print(f"📣 Discord 通知發送狀態：{res.status_code}")
+    else:
+        print("⚠️ 未設定 DISCORD_WEBHOOK 環境變數，僅印出結果。")
+
 
 if __name__ == "__main__":
     main()
