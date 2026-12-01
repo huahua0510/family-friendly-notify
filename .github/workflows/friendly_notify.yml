@@ -2,10 +2,25 @@ name: 友善時光自動通知
 
 on:
   schedule:
-    # ⚠️ GitHub Actions 使用 UTC 時間（台灣時間減 8 小時）
-    # 下面設定為每天台灣時間 10:05 與 17:05 自動執行
+    # 每天台灣時間 10:05 與 17:05 自動執行
     - cron: '5 2,9 * * *'
-  workflow_dispatch:  # 讓你隨時可以在網頁上手動按按鈕測試
+  workflow_dispatch:
+    inputs:
+      city:
+        description: '縣市（例如：臺北市、臺中市，留空則跑預設清單）'
+        required: false
+        default: '臺北市'
+        type: string
+      district:
+        description: '行政區（例如：大安區、中正區，多個請用逗號隔開）'
+        required: false
+        default: '大安區,中正區'
+        type: string
+      items:
+        description: '想找的單品（多個請用逗號隔開，留空代表全部顯示）'
+        required: false
+        default: '二配鮪魚飯糰,烤鮭魚飯糰'
+        type: string
 
 jobs:
   run-notifier:
@@ -29,4 +44,7 @@ jobs:
       - name: 4. 執行檢查與 Discord 通知
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          INPUT_CITY: ${{ inputs.city }}
+          INPUT_DISTRICT: ${{ inputs.district }}
+          INPUT_ITEMS: ${{ inputs.items }}
         run: python notify.py
