@@ -6,25 +6,54 @@ import requests
 from playwright.sync_api import sync_playwright
 
 # ==========================================
-# 👇 自動通知時的「預設區域與品項」（可自行修改）
+# 👇 初始預設清單（若尚未手動查詢過時使用）
 # ==========================================
 DEFAULT_AREAS = [
     ("臺北市", "大安區"),
 ]
 
 DEFAULT_ITEMS = [
-    "二配鮪魚飯糰",
-    "烤鮭魚飯糰",
+    "檸檬塔",
+    "鮪魚飯糰",
 ]
 
+CONFIG_FILE = "config.json"
 DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK", "")
 
 
+def load_saved_config():
+    """讀取上次手動查詢時自動記住的清單"""
+    if os.path.exists(CONFIG_FILE):
+        try:
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            areas = [tuple(a) for a in data.get("areas", DEFAULT_AREAS)]
+            items = data.get("items", DEFAULT_ITEMS)
+            return areas, items
+        except Exception as e:
+            print(f"⚠️ 讀取記憶檔失敗，改用預設清單：{e}")
+    return DEFAULT_AREAS, DEFAULT_ITEMS
+
+
+def save_config(areas, items):
+    """將本次手動輸入的條件存成記憶檔，供下次自動通知使用"""
+    try:
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(
+                {"areas": [list(a) for a in areas], "items": items},
+                f,
+                ensure_ascii=False,
+                indent=2,
+            )
+        print("💾 已自動將本次手動條件更新為未來的自動通知清單！")
+    except Exception as e:
+        print(f"⚠️ 儲存記憶檔失敗：{e}")
+
+
 def get_search_config():
-    """區分手動查詢與自動排程，避免排程時誤抓全部品項"""
+    """手動查詢時自動更新記憶檔；自動排程時直接讀取最新記憶檔"""
     event_name = os.environ.get("GITHUB_EVENT_NAME", "")
 
-    # 只有在 GitHub 手動按 Run workflow 時，才讀取輸入框的條件
     if event_name == "workflow_dispatch":
         in_city = os.environ.get("INPUT_CITY", "").strip()
         in_district = os.environ.get("INPUT_DISTRICT", "").strip()
@@ -36,12 +65,14 @@ def get_search_config():
         else:
             areas = DEFAULT_AREAS
 
-        # 手動查詢時，輸入框留空才代表要看該區全部單品
         items = [i.strip() for i in in_items.replace("，", ",").split(",") if i.strip()]
+
+        # 立刻記住本次條件（即使當下沒貨也會記起來，明天自動通知就會用這組）
+        save_config(areas, items)
         return areas, items
 
-    # 自動排程（cron-job.org）觸發時，一律嚴格只查上方的預設清單
-    return DEFAULT_AREAS, DEFAULT_ITEMS
+    # 自動排程（cron-job.org）觸發時，讀取最新一次手動查詢的記憶檔
+    return load_saved_config()
 
 
 def fetch_area_data(page, city, district):
