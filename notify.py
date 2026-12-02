@@ -6,35 +6,42 @@ import requests
 from playwright.sync_api import sync_playwright
 
 # ==========================================
-# 👇 排程自動執行時的「預設清單」
+# 👇 自動通知時的「預設區域與品項」（可自行修改）
 # ==========================================
 DEFAULT_AREAS = [
     ("臺北市", "大安區"),
 ]
 
-DEFAULT_ITEMS = []
+DEFAULT_ITEMS = [
+    "二配鮪魚飯糰",
+    "烤鮭魚飯糰",
+]
 
 DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK", "")
 
 
 def get_search_config():
-    """優先讀取手動輸入框的值，若為排程自動執行則使用預設清單"""
-    in_city = os.environ.get("INPUT_CITY", "").strip()
-    in_district = os.environ.get("INPUT_DISTRICT", "").strip()
-    in_items = os.environ.get("INPUT_ITEMS", None)
+    """區分手動查詢與自動排程，避免排程時誤抓全部品項"""
+    event_name = os.environ.get("GITHUB_EVENT_NAME", "")
 
-    if in_city and in_district:
-        districts = [d.strip() for d in in_district.replace("，", ",").split(",") if d.strip()]
-        areas = [(in_city, d) for d in districts]
-    else:
-        areas = DEFAULT_AREAS
+    # 只有在 GitHub 手動按 Run workflow 時，才讀取輸入框的條件
+    if event_name == "workflow_dispatch":
+        in_city = os.environ.get("INPUT_CITY", "").strip()
+        in_district = os.environ.get("INPUT_DISTRICT", "").strip()
+        in_items = os.environ.get("INPUT_ITEMS", "").strip()
 
-    if in_items is not None:
+        if in_city and in_district:
+            districts = [d.strip() for d in in_district.replace("，", ",").split(",") if d.strip()]
+            areas = [(in_city, d) for d in districts]
+        else:
+            areas = DEFAULT_AREAS
+
+        # 手動查詢時，輸入框留空才代表要看該區全部單品
         items = [i.strip() for i in in_items.replace("，", ",").split(",") if i.strip()]
-    else:
-        items = DEFAULT_ITEMS
+        return areas, items
 
-    return areas, items
+    # 自動排程（cron-job.org）觸發時，一律嚴格只查上方的預設清單
+    return DEFAULT_AREAS, DEFAULT_ITEMS
 
 
 def fetch_area_data(page, city, district):
