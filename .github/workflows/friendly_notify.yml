@@ -14,12 +14,12 @@ on:
       district:
         description: '行政區（例如：大安區、中正區，多個請用逗號隔開）'
         required: false
-        default: '大安區,中正區'
+        default: '大安區'
         type: string
       items:
         description: '想找的單品（多個請用逗號隔開，留空代表全部顯示）'
         required: false
-        default: '二配鮪魚飯糰,烤鮭魚飯糰'
+        default: ''
         type: string
 
 jobs:
