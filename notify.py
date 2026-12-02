@@ -1,5 +1,6 @@
 import os
 import json
+import time
 import pandas as pd
 import requests
 from playwright.sync_api import sync_playwright
@@ -139,32 +140,39 @@ def main():
     # 先依「單品名稱」分組，同品項內再依「剩餘數量」由多到少排序
     matched = matched.sort_values(by=["單品名稱", "剩餘數量"], ascending=[True, False])
 
-    msg = "🔔 **友善食光單品通知！**\n"
-    limit_reached = False
+    # 自動分段，避免超過 Discord 單則訊息 2000 字上限
+    messages = []
+    current_msg = "🔔 **友善食光單品通知！**\n"
+
     for item_name, group in matched.groupby("單品名稱", sort=True):
         header = f"\n🔹 **{item_name}**\n"
-        if len(msg) + len(header) > 1900:
-            msg += "\n...（字數達上限，其餘品項省略）"
-            break
-        msg += header
+        if len(current_msg) + len(header) > 1900:
+            messages.append(current_msg)
+            current_msg = header.lstrip("\n")
+        else:
+            current_msg += header
 
-        # 每個品項最多顯示前 8 間庫存最多的門市
-        for _, row in group.head(8).iterrows():
+        for _, row in group.iterrows():
             line = f"- 【{row['門市名稱']}】剩餘 **{row['剩餘數量']}** 個（{row['地址']}）\n"
-            if len(msg) + len(line) > 1900:
-                msg += "...（字數達上限，其餘省略）\n"
-                limit_reached = True
-                break
-            msg += line
+            if len(current_msg) + len(line) > 1900:
+                messages.append(current_msg)
+                current_msg = f"🔹 **{item_name}（續）**\n" + line
+            else:
+                current_msg += line
 
-        if limit_reached:
-            break
+    if current_msg.strip():
+        messages.append(current_msg)
 
-    print(msg)
+    for idx, chunk in enumerate(messages, 1):
+        print(f"--- 第 {idx}/{len(messages)} 則訊息 ---")
+        print(chunk)
 
     if DISCORD_WEBHOOK:
-        res = requests.post(DISCORD_WEBHOOK, json={"content": msg})
-        print(f"📣 Discord 通知發送狀態：{res.status_code}")
+        for idx, chunk in enumerate(messages, 1):
+            res = requests.post(DISCORD_WEBHOOK, json={"content": chunk})
+            print(f"📣 Discord 通知發送狀態（第 {idx}/{len(messages)} 則）：{res.status_code}")
+            if idx < len(messages):
+                time.sleep(0.8)
     else:
         print("⚠️ 未設定 DISCORD_WEBHOOK 環境變數，僅印出結果。")
 
