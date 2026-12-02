@@ -9,13 +9,9 @@ from playwright.sync_api import sync_playwright
 # ==========================================
 DEFAULT_AREAS = [
     ("臺北市", "大安區"),
-    ("臺北市", "中正區"),
 ]
 
-DEFAULT_ITEMS = [
-    "二配鮪魚飯糰",
-    "烤鮭魚飯糰",
-]
+DEFAULT_ITEMS = []
 
 DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK", "")
 
@@ -26,14 +22,12 @@ def get_search_config():
     in_district = os.environ.get("INPUT_DISTRICT", "").strip()
     in_items = os.environ.get("INPUT_ITEMS", None)
 
-    # 決定要查的區域
     if in_city and in_district:
         districts = [d.strip() for d in in_district.replace("，", ",").split(",") if d.strip()]
         areas = [(in_city, d) for d in districts]
     else:
         areas = DEFAULT_AREAS
 
-    # 決定要查的品項（手動輸入時若刻意清空，代表要看該區全部單品）
     if in_items is not None:
         items = [i.strip() for i in in_items.replace("，", ",").split(",") if i.strip()]
     else:
@@ -112,7 +106,7 @@ def extract_single_items(captured_jsons, city, district):
 def main():
     target_areas, favorite_items = get_search_config()
     print(f"🎯 本次查詢區域：{target_areas}")
-    print(f"🍙 本次查詢品項：{favorite_items if favorite_items else '全部單品'}")
+    print(f"🔍 本次查詢品項：{favorite_items if favorite_items else '全部單品'}")
 
     all_rows = []
     with sync_playwright() as p:
@@ -142,10 +136,29 @@ def main():
         print("😢 本次檢查沒有發現符合條件的商品。")
         return
 
-    matched = matched.sort_values(by="剩餘數量", ascending=False)
-    msg = "🍱 **友善食光單品通知！**\n"
-    for _, row in matched.head(15).iterrows():
-        msg += f"- 【{row['門市名稱']}】{row['單品名稱']}：剩餘 **{row['剩餘數量']}** 個（{row['地址']}）\n"
+    # 先依「單品名稱」分組，同品項內再依「剩餘數量」由多到少排序
+    matched = matched.sort_values(by=["單品名稱", "剩餘數量"], ascending=[True, False])
+
+    msg = "🔔 **友善食光單品通知！**\n"
+    limit_reached = False
+    for item_name, group in matched.groupby("單品名稱", sort=True):
+        header = f"\n🔹 **{item_name}**\n"
+        if len(msg) + len(header) > 1900:
+            msg += "\n...（字數達上限，其餘品項省略）"
+            break
+        msg += header
+
+        # 每個品項最多顯示前 8 間庫存最多的門市
+        for _, row in group.head(8).iterrows():
+            line = f"- 【{row['門市名稱']}】剩餘 **{row['剩餘數量']}** 個（{row['地址']}）\n"
+            if len(msg) + len(line) > 1900:
+                msg += "...（字數達上限，其餘省略）\n"
+                limit_reached = True
+                break
+            msg += line
+
+        if limit_reached:
+            break
 
     print(msg)
 
