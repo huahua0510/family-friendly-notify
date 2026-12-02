@@ -2,8 +2,8 @@ name: 友善時光自動通知
 
 on:
   schedule:
-    # 每天台灣時間 10:05 與 17:05 自動執行
-    - cron: '5 2,9 * * *'
+    # 每天台灣時間 10:15 與 17:15 自動執行（UTC 時間 02:15 與 09:15）
+    - cron: '15 2,9 * * *'
   workflow_dispatch:
     inputs:
       city:
