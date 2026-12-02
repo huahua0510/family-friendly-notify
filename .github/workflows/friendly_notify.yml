@@ -45,7 +45,6 @@ jobs:
         run: |
           pip install -r requirements.txt
           playwright install chromium
-          playwright install-deps chromium
 
       - name: 4. 執行檢查與 Discord 通知
         env:
