@@ -5,7 +5,7 @@ on:
   repository_dispatch:
     types: [cron_trigger]
 
-  # 保留手動輸入框查詢功能
+  # 手動輸入框查詢（執行後會自動記住這次條件，作為之後自動通知的清單）
   workflow_dispatch:
     inputs:
       city:
@@ -23,6 +23,10 @@ on:
         required: false
         default: ''
         type: string
+
+# 開放寫入權限，讓程式可以把最新手動輸入的條件存回 config.json
+permissions:
+  contents: write
 
 jobs:
   run-notifier:
@@ -50,3 +54,13 @@ jobs:
           INPUT_DISTRICT: ${{ inputs.district }}
           INPUT_ITEMS: ${{ inputs.items }}
         run: python notify.py
+
+      - name: 5. 自動記住本次手動查詢條件
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [ -f config.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add config.json
+            git diff --staged --quiet || (git commit -m "自動更新追蹤清單" && git push)
+          fi
