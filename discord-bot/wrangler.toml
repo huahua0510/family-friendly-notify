@@ -1,0 +1,8 @@
+name = "family-friendly-bot"
+main = "worker.js"
+compatibility_date = "2024-09-23"
+
+[vars]
+# 這兩個值是公開的，直接填在這裡即可（從 Discord Developer Portal 複製）
+DISCORD_APPLICATION_ID = "填入 Application ID"
+DISCORD_PUBLIC_KEY = "填入 Public Key"
